@@ -1,0 +1,76 @@
+version: '3.8'
+
+services:
+  # FastAPI Order Management API
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: restaurant-order-api
+    ports:
+      - "8000:8000"
+    volumes:
+      # Mount data directory for SQLite persistence
+      - ./data:/app/data
+      # Mount source code for development (optional, comment out for production)
+      - ./api:/app/api
+    environment:
+      - DATABASE_URL=sqlite:///./data/orders.db
+      - PORT=8000
+      # Chaos configuration
+      - CHAOS_ENABLED=false
+      - CHAOS_ERROR_RATE=0.0
+      - CHAOS_LATENCY_RATE=0.0
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    networks:
+      - restaurant-network
+
+  # Chaos Demo Runner (optional)
+  chaos-demo:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: restaurant-chaos-demo
+    command: python -m chaos.demo_baseline
+    volumes:
+      - ./chaos:/app/chaos
+    environment:
+      - PYTHONUNBUFFERED=1
+    networks:
+      - restaurant-network
+    profiles:
+      - demo
+    depends_on:
+      - api
+
+  # Load Test Runner (optional)
+  load-test:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: restaurant-load-test
+    command: locust -f load_test_rest.py --host=http://api:8000 --headless -u 10 -r 2 --run-time 60s
+    volumes:
+      - ./load_test_rest.py:/app/load_test_rest.py
+    environment:
+      - PYTHONUNBUFFERED=1
+    networks:
+      - restaurant-network
+    profiles:
+      - load-test
+    depends_on:
+      - api
+
+networks:
+  restaurant-network:
+    driver: bridge
+
+volumes:
+  data:
+    driver: local
